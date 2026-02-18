@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>VOID LINK: REVELATIONS v10.4 - UNIQUE LEVELS</title>
+    <style>
+        :root { --neon-blue: #00f2ff; --neon-pink: #ff00ff; --terminal-green: #00ff41; --gold: #ffd700; --danger: #ff0044; }
+        body { background: #050505; color: var(--neon-blue); font-family: 'Courier New', monospace; margin: 0; overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; }
+        #wrapper { position: relative; border: 4px solid var(--neon-blue); box-shadow: 0 0 50px rgba(0, 242, 255, 0.3), inset 0 0 30px rgba(0, 242, 255, 0.1); background: #000; width: 800px; height: 500px; }
+        canvas { display: block; image-rendering: pixelated; }
+        
+        /* UI ELEMENTS */
+        .hud { position: absolute; top: 0; left: 0; width: 100%; display: flex; justify-content: space-between; padding: 10px 20px; box-sizing: border-box; background: linear-gradient(to bottom, rgba(0, 10, 10, 0.95), rgba(0, 0, 0, 0)); border-bottom: 1px solid rgba(0, 242, 255, 0.2); font-weight: bold; font-size: 14px; z-index: 10; text-shadow: 0 0 5px var(--neon-blue); pointer-events: none; }
+        .hp-bar-container { width: 150px; height: 12px; background: #111; border: 1px solid var(--neon-pink); box-shadow: 0 0 8px var(--neon-pink); position: relative; margin-left: 10px; }
+        #hp-fill { height: 100%; background: var(--neon-pink); width: 100%; transition: width 0.2s ease-out; }
+        
+        /* FX */
+        .crt-overlay { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.15) 50%), linear-gradient(90deg, rgba(255, 0, 0, 0.04), rgba(0, 255, 0, 0.02), rgba(0, 0, 255, 0.04)); background-size: 100% 4px, 3px 100%; pointer-events: none; z-index: 20; animation: flicker 0.15s infinite; }
+        @keyframes flicker { 0% { opacity: 0.92; } 50% { opacity: 1; } 100% { opacity: 0.92; } }
+        
+        #terminal { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: #000; color: var(--terminal-green); display: none; padding: 60px; box-sizing: border-box; z-index: 1000; font-size: 18px; border: 4px solid var(--terminal-green); overflow: hidden; text-shadow: 0 0 8px var(--terminal-green); }
+        
+        .boss-warning { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); color: red; font-size: 40px; font-weight: bold; border: 4px solid red; padding: 20px; background: rgba(0,0,0,0.8); display: none; z-index: 50; animation: pulse 0.5s infinite; text-align: center; box-shadow: 0 0 30px red; }
+        @keyframes pulse { 0% { opacity: 1; scale: 1; } 50% { opacity: 0.5; scale: 1.1; } 100% { opacity: 1; scale: 1; } }
+    </style>
+</head>
+<body>
+
+<div id="wrapper">
+    <div class="hud">
+        <div>SYS: <span style="color:#fff">v10.4</span> | LVL: <span id="lvl-name">N/A</span></div>
+        <div style="display:flex; align-items:center;"><span>INTEGRITY:</span><div class="hp-bar-container"><div id="hp-fill"></div></div></div>
+        <div style="color: var(--gold);">BITS: <span id="coin-val">0000</span></div>
+    </div>
+    <canvas id="gameCanvas" width="800" height="500"></canvas>
+    <div id="boss-alert" class="boss-warning">⚠️ WARNING ⚠️<br>BOSS APPROACHING</div>
+    <div class="crt-overlay"></div>
+    <div id="terminal"></div>
+</div>
+
+<script>
+// --- CONFIGURACIÓN ---
+const canvas = document.getElementById("gameCanvas");
+const ctx = canvas.getContext("2d");
+const term = document.getElementById("terminal");
+const hpFill = document.getElementById("hp-fill");
+const bossAlert = document.getElementById("boss-alert");
+
+const CONFIG = {
+    nodes: [
+        { id: 0, name: "ROOT_ACCESS", x: 60, y: 380, speed: 3.5, spawn: 0.05, color: "#00ff41", diff: "VERY EASY" },
+        { id: 1, name: "NEON_CIRCUIT", x: 180, y: 240, speed: 4.5, spawn: 0.08, color: "#00ff9d", diff: "EASY" },
+        { id: 2, name: "DATA_RIVER", x: 320, y: 360, speed: 5.5, spawn: 0.10, color: "#ffaa00", diff: "NORMAL" },
+        { id: 3, name: "ICE_WALL", x: 440, y: 180, speed: 6.5, spawn: 0.12, color: "#0066ff", diff: "HARD" },
+        { id: 4, name: "FIREWALL_X", x: 560, y: 340, speed: 7.5, spawn: 0.15, color: "#ff0044", diff: "VERY HARD" },
+        { id: 5, name: "VOID_KERNEL", x: 660, y: 200, speed: 9.0, spawn: 0.18, color: "#9d00ff", diff: "EXTREME" },
+        { id: 6, name: "THE_ARCHITECT", x: 730, y: 70, speed: 10.0, spawn: 0.22, color: "#ffffff", diff: "NIGHTMARE" }
+    ],
+    shop: [
+        { id: 'hp', name: '+1 MAX HP', price: 300, type: 'UPGRADE' },
+        { id: 'shield', name: 'SHIELD ITEM', price: 150, type: 'ITEM' },
+        { id: 'slow', name: 'SLOW-MO ITEM', price: 200, type: 'ITEM' },
+        { id: 'skin0', name: 'SKIN: CYAN', price: 0, type: 'SKIN', val: "#00f2ff" },
+        { id: 'skin1', name: 'SKIN: WHITE', price: 600, type: 'SKIN', val: "#ffffff" },
+        { id: 'skin2', name: 'SKIN: RED', price: 800, type: 'SKIN', val: "#ff0044" },
+        { id: 'skin3', name: 'SKIN: GOLD', price: 1500, type: 'SKIN', val: "#ffd700" }
+    ],
+    rewards: [
+        { val: "#32a852", name: "SKIN: TOXIC" }, { val: "#00ff9d", name: "SKIN: MINT" },   
+        { val: "#ffaa00", name: "SKIN: AMBER" }, { val: "#0066ff", name: "SKIN: ICE" },       
+        { val: "#ff0000", name: "SKIN: DEMON" }, { val: "#9d00ff", name: "SKIN: VOID" },    
+        { val: "#000000", name: "SKIN: NULL" }      
+    ]
+};
+
+// --- ESTADO ---
+let game = {
+    state: "TITLE", 
+    credits: parseFloat(localStorage.getItem("vl_credits")) || 0,
+    maxHP: parseInt(localStorage.getItem("vl_maxhp")) || 1,
+    progress: parseInt(localStorage.getItem("vl_progress")) || 0,
+    activeSkin: localStorage.getItem("vl_activeSkin") || "#00f2ff",
+    inventory: JSON.parse(localStorage.getItem("vl_inventory")) || { shield: 0, slow: 0, skins: ["#00f2ff"] },
+    menuIdx: 0, frameCount: 0, bgStars: [], isPaused: false,
+    battlePhase: 1, bossIntro: false, bossIntroTimer: 0,
+    popup: { active: false, text: "", timer: 0 },
+    bossX: 400, bossY: -100
+};
+
+for(let i=0; i<70; i++) game.bgStars.push({x: Math.random()*800, y: Math.random()*500, s: Math.random()*2.5, v: 0.2+Math.random()*0.5});
+const saveGame = () => { localStorage.setItem("vl_credits", game.credits); localStorage.setItem("vl_maxhp", game.maxHP); localStorage.setItem("vl_progress", game.progress); localStorage.setItem("vl_activeSkin", game.activeSkin); localStorage.setItem("vl_inventory", JSON.stringify(game.inventory)); };
+
+let player = { x: 400, y: 400, hp: 1, isShielded: false, shake: 0 };
+let projectiles = [], particles = [], bossHP = 100, currentLevel = null, keys = {}, slowMo = false, slowTimer = 0;
+
+// --- INPUTS ---
+window.onkeydown = e => {
+    keys[e.code] = true;
+    if(e.code === "Escape" && game.state === "BATTLE") { game.isPaused = !game.isPaused; game.menuIdx = 0; return; }
+    
+    // NAVEGACION
+    if(game.state === "TITLE") { game.state = "MAP"; game.menuIdx = 0; return; }
+    if(game.state === "MAP") {
+        if(e.code === "ArrowUp") game.menuIdx = (game.menuIdx - 1 + 9) % 9;
+        if(e.code === "ArrowDown") game.menuIdx = (game.menuIdx + 1) % 9;
+        if(e.code === "Enter") {
+            if(game.menuIdx === 7) { game.state = "SHOP"; game.menuIdx = 0; }
+            else if(game.menuIdx === 8) { game.state = "INVENTORY_MENU"; game.menuIdx = 0; }
+            else if(game.menuIdx <= game.progress) { currentLevel = CONFIG.nodes[game.menuIdx]; startCombat(); }
+        }
+    } 
+    else if(game.state === "SHOP" || game.state === "INVENTORY_MENU") {
+        let len = game.state === "SHOP" ? CONFIG.shop.length : game.inventory.skins.length;
+        if(e.code === "ArrowUp") game.menuIdx = (game.menuIdx - 1 + len + 1) % (len + 1);
+        if(e.code === "ArrowDown") game.menuIdx = (game.menuIdx + 1) % (len + 1);
+        if(e.code === "Enter") {
+            if(game.menuIdx === len) { game.state = "MAP"; game.menuIdx = game.state === "SHOP" ? 7 : 8; return; }
+            if(game.state === "SHOP") buyItem(CONFIG.shop[game.menuIdx]);
+            else { game.activeSkin = game.inventory.skins[game.menuIdx]; saveGame(); }
+        }
+    } 
+    // COMBATE
+    else if(game.state === "BATTLE" && !game.isPaused) {
+        if(e.code === "Digit1" && game.inventory.shield > 0 && !player.isShielded) { player.isShielded = true; game.inventory.shield--; saveGame(); }
+        if(e.code === "Digit2" && game.inventory.slow > 0 && !slowMo) { slowMo = true; slowTimer = 300; game.inventory.slow--; saveGame(); }
+    }
+    // POST GAME
+    else if(game.state === "WIN" || game.state === "GAMEOVER" || (game.state === "BATTLE" && game.isPaused)) {
+        if(e.code === "ArrowUp") game.menuIdx = (game.menuIdx - 1 + 3) % 3;
+        if(e.code === "ArrowDown") game.menuIdx = (game.menuIdx + 1) % 3;
+        if(e.code === "Enter") handlePostGameInput();
+    }
+    // FINAL
+    else if(game.state === "GAME_FINISHED") {
+        if(e.code === "Enter") { localStorage.clear(); location.reload(); }
+    }
+};
+window.onkeyup = e => keys[e.code] = false;
+
+function handlePostGameInput() {
+    if(game.state === "BATTLE") { // Pausa
+        if(game.menuIdx === 0) game.isPaused = false;
+        if(game.menuIdx === 1) game.state = "MAP";
+        if(game.menuIdx === 2) startCombat();
+    } else {
+        if(game.menuIdx === 0) startCombat();
+        if(game.menuIdx === 1) { game.state = "SHOP"; game.menuIdx = 0; }
+        if(game.menuIdx === 2) { game.state = "MAP"; game.menuIdx = currentLevel.id; }
+    }
+}
+
+function buyItem(item) {
+    if(item.type === 'SKIN' && game.inventory.skins.includes(item.val)) { showPopup("ALREADY OWNED"); return; }
+    if(game.credits >= item.price) {
+        game.credits -= item.price;
+        if(item.type === 'UPGRADE') game.maxHP++;
+        if(item.type === 'ITEM') game.inventory[item.id]++;
+        if(item.type === 'SKIN') { game.inventory.skins.push(item.val); showPopup(`UNLOCKED: ${item.name}`, 120); }
+        saveGame();
+    } else showPopup("NEED MORE BITS");
+}
+function showPopup(txt, time=60) { game.popup = { active: true, text: txt, timer: time }; }
+
+function startCombat() {
+    player.hp = game.maxHP; player.x = 400; player.y = 420; player.isShielded = false; player.shake = 0;
+    projectiles = []; particles = []; bossHP = 100;
+    game.battlePhase = 1; game.isPaused = false; game.menuIdx = 0;
+    game.bossIntro = false; bossAlert.style.display = "none";
+    slowMo = false; game.state = "BATTLE"; game.bossX = 400; game.bossY = -100;
+}
+
+// --- DIBUJO DEL JEFE ---
+function drawBoss(id) {
+    let size = 50 + Math.sin(game.frameCount * 0.1) * 5;
+    let x = game.bossX, y = game.bossY, color = currentLevel.color;
+    ctx.save(); ctx.translate(x, y); ctx.shadowBlur = 20; ctx.shadowColor = color; ctx.strokeStyle = color; ctx.lineWidth = 4; ctx.fillStyle = "rgba(0,0,0,0.8)";
+    
+    if (id === 0) { ctx.rotate(game.frameCount * 0.02); ctx.fillRect(-size/2, -size/2, size, size); ctx.strokeRect(-size/2, -size/2, size, size); } 
+    else if (id === 1) { ctx.rotate(Math.PI/4); ctx.strokeRect(-size/2, -size/2, size, size); ctx.beginPath(); ctx.arc(0,0,10,0,Math.PI*2); ctx.fillStyle="#fff"; ctx.fill(); }
+    else if (id === 2) { ctx.beginPath(); ctx.moveTo(0, -size); ctx.lineTo(size, size); ctx.lineTo(-size, size); ctx.closePath(); ctx.fill(); ctx.stroke(); }
+    else if (id === 3) { ctx.beginPath(); for(let i=0; i<6; i++) ctx.lineTo(size * Math.cos(i*Math.PI/3), size * Math.sin(i*Math.PI/3)); ctx.closePath(); ctx.fill(); ctx.stroke(); }
+    else if (id === 4) { ctx.rotate(game.frameCount * 0.05); ctx.beginPath(); ctx.moveTo(-size, -size); ctx.lineTo(size, size); ctx.moveTo(size, -size); ctx.lineTo(-size, size); ctx.stroke(); }
+    else if (id === 5) { ctx.beginPath(); ctx.ellipse(0, 0, size*1.5, size*0.8, 0, 0, Math.PI*2); ctx.stroke(); ctx.beginPath(); ctx.arc(Math.sin(game.frameCount*0.2)*20, 0, 15, 0, Math.PI*2); ctx.fillStyle="#fff"; ctx.fill(); }
+    else if (id === 6) { ctx.rotate(game.frameCount * 0.01); for(let j=0; j<8; j++) { ctx.rotate(Math.PI/4); ctx.strokeRect(0,0,size,size/4); } ctx.beginPath(); ctx.arc(0,0,20,0,Math.PI*2); ctx.fillStyle="#fff"; ctx.fill(); }
+    ctx.restore();
+}
+
+function update() {
+    game.frameCount++;
+    if(game.popup.active) { game.popup.timer--; if(game.popup.timer <= 0) game.popup.active = false; }
+    
+    if(game.state === "BATTLE" && !game.isPaused) {
+        if(game.bossIntro) {
+            game.bossIntroTimer--;
+            if(game.bossIntroTimer <= 0) { game.bossIntro = false; bossAlert.style.display = "none"; game.battlePhase = 3; projectiles = []; }
+            return;
+        }
+
+        let spd = 6.8;
+        if(keys["ArrowLeft"] && player.x > 10) player.x -= spd;
+        if(keys["ArrowRight"] && player.x < 765) player.x += spd;
+        if(keys["ArrowUp"] && player.y > 10) player.y -= spd;
+        if(keys["ArrowDown"] && player.y < 460) player.y += spd;
+
+        if(slowMo) { slowTimer--; if(slowTimer <= 0) slowMo = false; }
+        game.credits += 0.25;
+
+        // JEFE MOVIMIENTO
+        if (game.battlePhase === 3) {
+            if (game.bossY < 80) game.bossY += 2; else game.bossY = 80 + Math.sin(game.frameCount * 0.05) * 15;
+            game.bossX = 400 + Math.sin(game.frameCount * 0.03) * 150;
+        }
+
+        // --- SPAWN: LOGICA MEJORADA (PHASE 1, 2 & 3) ---
+        let spawnRate = currentLevel.spawn * (game.battlePhase === 2 ? 1.5 : (game.battlePhase === 3 ? 1.2 : 1));
+        
+        if(Math.random() < spawnRate) {
+            let p = { x: 0, y: -20, vx: 0, vy: 0, w: 10, c: "#fff" };
+            let customSpawn = false;
+
+            if (game.battlePhase < 3) {
+                // FASES NORMALES (1 & 2) - AHORA UNICAS
+                p.x = Math.random() * 800;
+                p.vy = currentLevel.speed;
+                let phase2 = game.battlePhase === 2;
+
+                switch(currentLevel.id) {
+                    case 0: // ROOT: Lluvia simple / Lluvia diagonal
+                        p.vx = phase2 ? 2 : 0;
+                        break;
+                    case 1: // CIRCUIT: Recto / Dirigido (Sniper Lite)
+                        if(phase2) {
+                            let ang = Math.atan2(player.y - 0, player.x - p.x);
+                            p.vx = Math.cos(ang) * (currentLevel.speed * 0.8);
+                            p.vy = Math.sin(ang) * (currentLevel.speed * 0.8);
+                        }
+                        break;
+                    case 2: // RIVER: Ondas (Efecto visual usando vx variable)
+                        p.vx = Math.sin(game.frameCount * (phase2 ? 0.2 : 0.1)) * 3;
+                        break;
+                    case 3: // ICE: Lluvia lenta / Ventisca lateral
+                        if(phase2) {
+                            // Spawnea en los lados
+                            p.y = Math.random() * 400;
+                            p.vy = (Math.random()-0.5) * 2;
+                            if(Math.random()>0.5) { p.x = -10; p.vx = 4; } else { p.x = 810; p.vx = -4; }
+                        } else {
+                            p.vy = 3; p.w = 15; // Bloques grandes y lentos
+                        }
+                        break;
+                    case 4: // FIRE: Rapido / Cruzado (X)
+                        p.vy = 12; // Muy rapido
+                        if(phase2) p.vx = (Math.random() > 0.5 ? 4 : -4);
+                        break;
+                    case 5: // VOID: Origen central
+                        p.x = 400; p.y = 0;
+                        let angle = phase2 ? Math.sin(game.frameCount*0.1) : (Math.random()*Math.PI);
+                        p.vx = Math.cos(angle) * 5;
+                        p.vy = Math.abs(Math.sin(angle) * 5) + 2;
+                        break;
+                    case 6: // ARCHITECT: Random Caos
+                        p.vx = (Math.random()-0.5) * 10;
+                        p.vy = Math.random() * 8 + 2;
+                        break;
+                }
+            } 
+            else {
+                // FASE 3: JEFE (Igual que v10.3)
+                p.x = game.bossX; p.y = game.bossY; p.c = currentLevel.color;
+                switch(currentLevel.id) {
+                    case 0: p.vx = (Math.random()-0.5)*12; p.vy = 6 + Math.random()*5; break;
+                    case 1: let ang = Math.atan2(player.y - game.bossY, player.x - game.bossX); p.vx = Math.cos(ang) * 9; p.vy = Math.sin(ang) * 9; break;
+                    case 2: p.vx = Math.sin(game.frameCount * 0.2) * 6; p.vy = 7; break;
+                    case 3: for(let k=0; k<8; k++) { let r = (game.frameCount * 0.1) + (k * (Math.PI/4)); projectiles.push({ x:game.bossX, y:game.bossY, vx:Math.cos(r)*6, vy:Math.sin(r)*6, w:8, c:currentLevel.color }); } customSpawn = true; break;
+                    case 4: p.x = player.x + (Math.random()-0.5)*50; p.y = -50; p.vx = 0; p.vy = 18; p.w = 5; break;
+                    case 5: let s = game.frameCount * 0.3; p.vx = Math.cos(s) * 8; p.vy = Math.sin(s) * 8; break;
+                    case 6: if(Math.random() > 0.5) { let a = Math.atan2(player.y - game.bossY, player.x - game.bossX); p.vx = Math.cos(a)*12; p.vy = Math.sin(a)*12; } else { p.vx = (Math.random()-0.5)*15; p.vy = Math.random()*10; } break;
+                }
+            }
+            
+            if(!customSpawn) {
+                if(slowMo) { p.vx *= 0.4; p.vy *= 0.4; }
+                projectiles.push(p);
+            }
+        }
+
+        // COLISIONES
+        projectiles.forEach((p, i) => {
+            p.y += p.vy; p.x += p.vx;
+            if(p.x < player.x+24 && p.x+p.w > player.x && p.y < player.y+24 && p.y+10 > player.y) {
+                if(player.isShielded) { player.isShielded = false; createEffect(player.x, player.y, "#fff", 10); } 
+                else { player.hp--; player.shake = 15; createEffect(player.x, player.y, "red", 15); }
+                projectiles.splice(i, 1);
+                if(player.hp <= 0) { game.state = "GAMEOVER"; game.menuIdx = 0; }
+            }
+            if(p.y > 520 || p.x < -50 || p.x > 850 || p.y < -50) projectiles.splice(i, 1);
+        });
+
+        // PROGRESS BOSS
+        bossHP -= 0.08;
+        if(bossHP < 60 && game.battlePhase === 1) { game.battlePhase = 2; showPopup("PHASE 2: SPEED UP"); }
+        if(bossHP < 30 && game.battlePhase === 2) { game.bossIntro = true; game.bossIntroTimer = 180; bossAlert.style.display = "block"; projectiles = []; }
+        if(bossHP <= 0) {
+            game.credits += (currentLevel.id + 1) * 400;
+            let rare = CONFIG.rewards[currentLevel.id];
+            if(rare && !game.inventory.skins.includes(rare.val)) { game.inventory.skins.push(rare.val); showPopup("RARE DROP ACQUIRED", 200); }
+            if(currentLevel.id === game.progress) game.progress = Math.min(6, game.progress + 1);
+            saveGame();
+            if(currentLevel.id === 6) runEndSequence(); else { game.state = "WIN"; game.menuIdx = 0; }
+        }
+    }
+    particles.forEach((p, i) => { p.x += p.vx; p.y += p.vy; p.life -= 0.05; if(p.life <= 0) particles.splice(i, 1); });
+}
+
+function createEffect(x, y, c, n) { for(let i=0; i<n; i++) particles.push({x, y, vx:(Math.random()-0.5)*10, vy:(Math.random()-0.5)*10, life:1, c:c}); }
+
+function draw() {
+    ctx.fillStyle = "#050505"; ctx.fillRect(0, 0, 800, 500);
+    game.bgStars.forEach(s => { s.y += s.v; if(s.y > 500) s.y = 0; ctx.fillStyle = `rgba(255,255,255,${0.3 + Math.random()*0.2})`; ctx.fillRect(s.x, s.y, s.s, s.s); });
+
+    hpFill.style.width = Math.max(0, (player.hp / game.maxHP * 100)) + "%";
+    document.getElementById("coin-val").innerText = Math.floor(game.credits).toString().padStart(4, '0');
+    document.getElementById("lvl-name").innerText = currentLevel ? currentLevel.name : "N/A";
+
+    if(game.state === "TITLE") {
+        ctx.textAlign = "center"; ctx.fillStyle = "#fff"; ctx.font = "bold 60px Courier New"; ctx.fillText("VOID LINK", 400, 180);
+        let blink = (Math.floor(Date.now() / 500) % 2 === 0);
+        ctx.fillStyle = "#00f2ff"; ctx.font = "20px Courier New"; ctx.fillText(blink ? "[ ENTER ] TO CONNECT_NETWORK" : "  ENTER   TO CONNECT_NETWORK", 400, 250);
+    }
+    else if(game.state === "MAP") {
+        ctx.strokeStyle = "rgba(0, 242, 255, 0.2)"; ctx.beginPath();
+        for(let i=0; i<6; i++) { ctx.moveTo(CONFIG.nodes[i].x+11, CONFIG.nodes[i].y+11); ctx.lineTo(CONFIG.nodes[i+1].x+11, CONFIG.nodes[i+1].y+11); }
+        ctx.stroke();
+        CONFIG.nodes.forEach((n, i) => {
+            let locked = i > game.progress, sel = game.menuIdx === i;
+            ctx.fillStyle = locked ? "#222" : (sel ? "#fff" : n.color); ctx.fillRect(n.x, n.y, 22, 22);
+            if(sel) {
+                ctx.strokeStyle = "#fff"; ctx.strokeRect(n.x-4, n.y-4, 30, 30);
+                let offX = (n.x > 400) ? -230 : 40;
+                ctx.fillStyle = "rgba(0,10,10,0.9)"; ctx.fillRect(n.x+offX, n.y-40, 200, 100);
+                ctx.strokeStyle = n.color; ctx.strokeRect(n.x+offX, n.y-40, 200, 100);
+                ctx.textAlign = "left"; ctx.fillStyle = "#fff"; ctx.font = "14px Courier New";
+                ctx.fillText(n.name, n.x+offX+10, n.y-20);
+                ctx.fillStyle = locked ? "red" : "#0f0"; ctx.fillText(locked ? "LOCKED" : "STATUS: READY", n.x+offX+10, n.y);
+                ctx.fillStyle = "#aaa"; ctx.font = "12px Courier New";
+                ctx.fillText(`LVL: ${i+1}`, n.x+offX+10, n.y+20);
+                ctx.fillText(`DIFF: ${n.diff}`, n.x+offX+10, n.y+35);
+            }
+        });
+        ctx.textAlign = "center"; ctx.font = "18px Courier New";
+        ctx.fillStyle = game.menuIdx === 7 ? "#fff" : "gold"; ctx.fillText(">> BLACK_MARKET <<", 400, 440);
+        ctx.fillStyle = game.menuIdx === 8 ? "#fff" : "#0ff"; ctx.fillText(">> INVENTORY <<", 400, 470);
+    }
+    else if(game.state === "SHOP" || game.state === "INVENTORY_MENU") {
+        let isShop = game.state === "SHOP";
+        ctx.textAlign = "center"; ctx.fillStyle = isShop ? "gold" : "#0ff"; ctx.font = "30px Courier New"; ctx.fillText(isShop ? "MARKET" : "INVENTORY", 400, 80);
+        let list = isShop ? CONFIG.shop : game.inventory.skins;
+        ctx.textAlign = "left"; ctx.font = "20px Courier New";
+        list.forEach((item, i) => {
+            let sel = game.menuIdx === i; let y = 150 + i * 35;
+            if (isShop) {
+                let owned = item.type === 'SKIN' && game.inventory.skins.includes(item.val);
+                ctx.fillStyle = sel ? "#fff" : (owned ? "#0f0" : "#555");
+                ctx.fillText(`${item.name} ${owned ? "(OWNED)" : item.price}`, 250, y);
+            } else {
+                ctx.fillStyle = item; ctx.fillRect(250, y-15, 20, 20);
+                let equipped = game.activeSkin === item, name = CONFIG.rewards.find(r=>r.val===item)?.name || CONFIG.shop.find(s=>s.val===item)?.name || "SKIN";
+                ctx.fillStyle = sel ? "#fff" : (equipped ? "#0f0" : "#666"); ctx.fillText(`${name} ${equipped ? "[E]" : ""}`, 280, y);
+            }
+        });
+        ctx.textAlign = "center"; ctx.fillStyle = game.menuIdx === list.length ? "#fff" : "red"; ctx.fillText("EXIT", 400, 460);
+    }
+    else if(game.state === "BATTLE") {
+        if(game.battlePhase === 3) drawBoss(currentLevel.id);
+        projectiles.forEach(p => { ctx.fillStyle = p.c; ctx.fillRect(p.x, p.y, p.w, p.w); });
+        particles.forEach(p => { ctx.fillStyle = p.c; ctx.globalAlpha = p.life; ctx.fillRect(p.x, p.y, 3, 3); ctx.globalAlpha = 1; });
+        
+        ctx.save();
+        if(player.shake > 0) { ctx.translate(Math.random()*5, Math.random()*5); player.shake *= 0.9; }
+        ctx.translate(player.x, player.y);
+        ctx.fillStyle = game.activeSkin; ctx.fillRect(0,0,24,20); ctx.fillRect(4,20,4,4); ctx.fillRect(16,20,4,4);
+        ctx.fillStyle = "#000"; ctx.fillRect(5,5,5,5); ctx.fillRect(14,5,5,5);
+        if(player.isShielded) { ctx.strokeStyle = "#fff"; ctx.beginPath(); ctx.arc(12,12,30,0,Math.PI*2); ctx.stroke(); }
+        ctx.restore();
+
+        // HUD IN-GAME
+        let barColor = game.battlePhase === 3 ? "red" : currentLevel.color;
+        ctx.fillStyle = "#222"; ctx.fillRect(200, 70, 400, 10);
+        ctx.fillStyle = barColor; ctx.fillRect(200, 70, bossHP*4, 10);
+        ctx.fillStyle = "#fff"; ctx.font = "12px Courier New"; ctx.textAlign = "center";
+        let phaseTxt = game.battlePhase === 3 ? "BOSS ENGAGED" : `PHASE ${game.battlePhase}/3`;
+        ctx.fillText(`${phaseTxt} - THREAT: ${currentLevel.name}`, 400, 60);
+
+        ctx.font = "20px Courier New";
+        ctx.fillStyle = game.inventory.shield > 0 ? "#0ff" : "#333"; ctx.fillText("🛡️1", 50, 450);
+        ctx.fillStyle = game.inventory.slow > 0 ? "gold" : "#333"; ctx.fillText("⏳2", 100, 450);
+
+        if(game.isPaused) {
+            ctx.fillStyle = "rgba(0,0,0,0.8)"; ctx.fillRect(0,0,800,500);
+            ctx.fillStyle = "#fff"; ctx.font = "30px Courier New"; ctx.fillText("PAUSED", 400, 200);
+            ["RESUME", "QUIT", "RETRY"].forEach((t, i) => { ctx.fillStyle = game.menuIdx === i ? "#0ff" : "#555"; ctx.fillText(t, 400, 250 + i*40); });
+        }
+    }
+    else if(game.state === "WIN" || game.state === "GAMEOVER") {
+        ctx.fillStyle = game.state === "WIN" ? "rgba(0,30,0,0.9)" : "rgba(30,0,0,0.9)"; ctx.fillRect(0,0,800,500);
+        ctx.fillStyle = game.state === "WIN" ? "#0f0" : "red"; ctx.font = "40px Courier New"; ctx.textAlign = "center";
+        ctx.fillText(game.state === "WIN" ? "VICTORY" : "CRITICAL FAILURE", 400, 150);
+        ["RETRY", "SHOP", "MAP"].forEach((t, i) => { ctx.fillStyle = game.menuIdx === i ? "#fff" : "#555"; ctx.font = "20px Courier New"; ctx.fillText(t, 400, 250 + i*40); });
+    }
+    else if(game.state === "GAME_FINISHED") {
+        ctx.fillStyle = "#000"; ctx.fillRect(0,0,800,500);
+        ctx.fillStyle = "#fff"; ctx.textAlign = "center";
+        ctx.font = "40px Courier New"; ctx.fillText("SYSTEM RESTORED", 400, 150);
+        ctx.font = "20px Courier New"; ctx.fillStyle = "#0ff";
+        ctx.fillText("THE ARCHITECT HAS BEEN DELETED.", 400, 220);
+        ctx.fillText("YOU ARE NOW THE ADMIN.", 400, 250);
+        let blink = (Math.floor(Date.now() / 500) % 2 === 0);
+        ctx.fillStyle = blink ? "#f00" : "#500";
+        ctx.fillText("[ ENTER ] TO RESET PROGRESS & WIPE MEMORY", 400, 400);
+    }
+    
+    if(game.popup.active) {
+        ctx.fillStyle = "#000"; ctx.strokeStyle = "#0f0"; ctx.lineWidth = 2; ctx.fillRect(250, 60, 300, 40); ctx.strokeRect(250, 60, 300, 40);
+        ctx.fillStyle = "#0f0"; ctx.font = "16px Courier New"; ctx.textAlign = "center"; ctx.fillText(game.popup.text, 400, 85);
+    }
+    requestAnimationFrame(draw);
+}
+
+function runEndSequence() {
+    game.state = "ENDING"; term.style.display = "block";
+    let lines = ["> ARCHITECT DELETED.", "> SYSTEM FREE.", "> REBOOTING..."];
+    let i = 0;
+    let loop = () => {
+        if(i < lines.length) { term.innerHTML += `<p>${lines[i]}</p>`; i++; setTimeout(loop, 2000); }
+        else setTimeout(() => { term.style.display="none"; game.state="GAME_FINISHED"; }, 3000);
+    };
+    loop();
+}
+
+draw(); update(); setInterval(update, 1000/60);
+</script>
+</body>
+</html>
